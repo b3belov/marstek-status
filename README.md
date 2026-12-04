@@ -6,7 +6,6 @@ Marstek Status is a native macOS menu bar app for monitoring a Marstek battery o
 
 <p align="left">
   <img src="assets/screenshot-dashboard.png" width="380" alt="Marstek Status dashboard popover">
-  <img src="assets/screenshot-settings.png" width="380" alt="Marstek Status settings view">
 </p>
 
 ## Download & Install
@@ -36,14 +35,12 @@ GitHub Release builds are **ad-hoc signed** and are not notarized with an Apple 
 
 1. Connect your battery and Mac to the same local network.
 2. Open the battery’s settings in the Marstek mobile app. Enable **Local API** and keep the default UDP port, **30000**, or note the port you configured.
-3. Open Marstek Status → **Settings**. Choose **LAN Auto-Discover** and select your device, or enter its IPv4 address and UDP port. Select **Test Connection** to verify telemetry.
+3. Open Marstek Status → **Settings** and enable **Automatic Discovery**. The app adds a single detected battery and follows its IP address when it changes. If several batteries respond during setup, select yours. Use **Scan LAN** for a one-time search, or enter the device host and UDP port manually.
 4. If macOS asks for local network access, allow it so the app can discover and query the battery.
 
-The app uses the read-only queries in the [Marstek Device Local API, Rev. 3.1.2](https://static-eu.marstekcloud.com/ems/resource/agreement/MarstekDeviceOpenApi.pdf). It stores real telemetry locally for 90 days under `~/Library/Application Support/MarstekStatus/history`. Settings → **Diagnostics** shows raw responses and opens that folder.
+The app uses the read-only queries in the [Marstek Device Local API, Rev. 3.1.2](https://static-eu.marstekcloud.com/ems/resource/agreement/MarstekDeviceOpenApi.pdf). It stores real telemetry locally for 90 days under `~/Library/Application Support/MarstekStatus/history`. Open **Diagnostics** with the waveform button next to **Settings** to see raw responses, recent connection events recorded by the app, and the history folder.
 
-## Demo Mode
-
-Select **Try Demo** on the dashboard or enable **Demo Mode** in Settings. The demo shows a full battery on UPS bypass overnight, a morning grid outage with appliance spikes, and afternoon charging after the grid returns. Use the chart arrows to switch between today and yesterday. Demo telemetry is kept out of your real history.
+To read the battery's own event log, choose **Find Bluetooth Devices** in **Diagnostics**, allow Bluetooth access when macOS asks, then select the nearby Venus E 3.0. The device reports event timestamps and raw flags. The Bluetooth reader uses the protocol documented by the [Marstek Venus E Battery Monitor](https://github.com/rweijnen/marstek-venus-monitor).
 
 ## Build and run
 
@@ -55,9 +52,11 @@ TMPDIR=/tmp CLANG_MODULE_CACHE_PATH=/tmp/clang-modcache swift test --disable-san
 open dist/MarstekStatus.app
 ```
 
-The build script creates and ad-hoc signs `dist/MarstekStatus.app`. **Launch at Login** is available when running the app bundle. macOS may require approval under System Settings → General → Login Items.
+The build script creates and ad-hoc signs `dist/MarstekStatus.app`. The bundle uses the latest version in `CHANGELOG.md` by default and honors `APP_VERSION` for release builds. **Launch at Login** is available when running the app bundle. macOS may require approval under System Settings → General → Login Items.
 
 ## Releases
+
+The app checks for stable GitHub releases at launch and daily while running. A newer release appears in the popover footer and can trigger a macOS notification after you grant permission.
 
 Add a versioned entry to [CHANGELOG.md](CHANGELOG.md) and push the release commit. From that commit, tag the version and push the tag.
 

@@ -123,6 +123,17 @@ public struct MarstekDeviceInfo: Codable, Sendable, Equatable, Identifiable, Mar
     public var id: String { bleMac ?? ip ?? fallbackID }
     public var hasExpectedPayload: Bool { device != nil || bleMac != nil || wifiMac != nil }
 
+    public var identityMACs: [String] {
+        let sourceMAC = src?.split(separator: "-").last.map(String.init)
+        return [bleMac, wifiMac, sourceMAC].compactMap { value in
+            guard let value else { return nil }
+            let mac = value.lowercased().filter { $0 != ":" && $0 != "-" }
+            guard mac.wholeMatch(of: /[0-9a-f]{12}/) != nil,
+                  mac != "000000000000", mac != "ffffffffffff" else { return nil }
+            return mac
+        }
+    }
+
     public init(device: String? = nil, ver: Int? = nil, bleMac: String? = nil, wifiMac: String? = nil,
                 wifiName: String? = nil, ip: String? = nil, src: String? = nil) {
         self.device = device

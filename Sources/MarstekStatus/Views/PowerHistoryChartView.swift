@@ -69,13 +69,11 @@ struct PowerHistoryChartView: View {
         .padding(.vertical, 8)
         .background(.quaternary.opacity(0.40), in: RoundedRectangle(cornerRadius: 10))
         .onChange(of: model.selectedDate) { inspected = nil }
-        .onChange(of: model.settings.demoModeEnabled) { inspected = nil }
     }
 
     private var dateSelector: some View {
         HStack(spacing: 10) {
             Button { model.stepDay(-1) } label: { Image(systemName: "chevron.left") }
-                .disabled(!model.canStepBack)
                 .accessibilityLabel("Previous Day")
                 .help("Previous Day")
             Button {

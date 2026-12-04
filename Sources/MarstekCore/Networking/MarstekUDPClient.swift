@@ -71,11 +71,12 @@ public actor MarstekUDPClient: MarstekTransport {
             guard let response = try? JSONDecoder().decode(RPCResponse<MarstekDeviceInfo>.self, from: packet.data),
                   response.method == nil,
                   var device = response.result, device.hasExpectedPayload else { continue }
-            if device.ip?.isEmpty != false { device.ip = Self.ipString(packet.sender.sin_addr) }
+            // The sender is reachable on this LAN even if firmware reports a stale interface address.
+            device.ip = Self.ipString(packet.sender.sin_addr) ?? device.ip
             device.src = device.src ?? response.src
-            let mac = device.bleMac?.lowercased() ?? ""
+            let identity = Set(device.identityMACs)
             if !devices.contains(where: { existing in
-                (!mac.isEmpty && existing.bleMac?.lowercased() == mac) ||
+                !identity.isDisjoint(with: existing.identityMACs) ||
                     (device.ip != nil && existing.ip == device.ip)
             }) {
                 devices.append(device)

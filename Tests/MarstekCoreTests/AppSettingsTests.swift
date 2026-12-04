@@ -15,7 +15,7 @@ private func withSettingsDefaults(_ check: (UserDefaults) throws -> Void) throws
     try withSettingsDefaults { defaults in
         let original = AppSettings(deviceIP: " \tvenus.local\n", udpPort: 31000, pollIntervalSeconds: 30,
                                    invertBatteryPower: true, alwaysShowWattsInStatusBar: true, reserveSocPercent: 42,
-                                   demoModeEnabled: true, customDeviceName: " Garage battery \n",
+                                   customDeviceName: " Garage battery \n",
                                    statusBarBatteryStyle: .text, showBatteryTempInStatusBar: true, showPowerInStatusBar: false)
         var expected = original
         expected.deviceIP = "venus.local"

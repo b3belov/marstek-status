@@ -3,8 +3,6 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-VERSION="${APP_VERSION:-1.0.0}"
-VERSION="${VERSION#v}"
 case "${BUILD_ARCH:-host}" in
     universal|arm64|x86_64) ARCH_LABEL="macos-$BUILD_ARCH" ;;
     host) ARCH_LABEL="macos-$(uname -m)" ;;
@@ -17,6 +15,7 @@ esac
 ./scripts/build-app.sh
 
 app=dist/MarstekStatus.app
+VERSION=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 slices=$(lipo -info "$app/Contents/MacOS/MarstekStatus")
 printf '%s\n' "$slices"
 if [[ "${BUILD_ARCH:-host}" == universal ]]; then

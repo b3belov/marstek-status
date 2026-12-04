@@ -30,7 +30,7 @@ struct DashboardView: View {
                 .font(.headline)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
-            Text(statusLabel)
+            Text(flowTitle)
                 .font(.caption2.weight(.semibold))
                 .padding(.horizontal, 7)
                 .padding(.vertical, 4)
@@ -55,6 +55,13 @@ struct DashboardView: View {
             }
             .accessibilityLabel("Settings")
             .help("Settings")
+            Button {
+                model.page = .diagnostics
+            } label: {
+                Image(systemName: "waveform.path.ecg").frame(width: 15, height: 15)
+            }
+            .accessibilityLabel("Diagnostics")
+            .help("Diagnostics")
         }
     }
 
@@ -64,6 +71,8 @@ struct DashboardView: View {
                 .font(.subheadline.weight(.semibold))
             if let error = model.pollError {
                 Text(error).font(.caption).foregroundStyle(.secondary)
+            } else if model.settings.automaticDiscoveryEnabled, let message = model.discoveryMessage {
+                Text(message).font(.caption).foregroundStyle(.secondary)
             }
             HStack {
                 if model.isConfigured {
@@ -71,7 +80,6 @@ struct DashboardView: View {
                     Button("Settings") { model.page = .settings }
                 } else {
                     Button("Configure Device") { model.page = .settings }
-                    Button("Try Demo") { model.settings.demoModeEnabled = true }
                 }
             }
         }
@@ -81,6 +89,7 @@ struct DashboardView: View {
     }
 
     private var bannerTitle: String {
+        if model.settings.automaticDiscoveryEnabled, model.isDiscovering { return "Looking for a Marstek battery…" }
         if !model.isConfigured { return "Connect a Marstek device" }
         return model.isPolling ? "Connecting…" : "Device is offline"
     }
@@ -180,16 +189,8 @@ struct DashboardView: View {
         .padding(.top, 1)
     }
 
-    private var statusLabel: String {
-        if model.settings.demoModeEnabled { return "Demo" }
-        if !model.isOnline { return "Offline" }
-        return flowTitle
-    }
-
     private var statusColor: Color {
-        if model.settings.demoModeEnabled { return .blue }
-        if !model.isOnline { return .secondary }
-        return flowColor
+        model.isOnline ? flowColor : .secondary
     }
 
     private var flowTitle: String {

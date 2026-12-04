@@ -12,37 +12,41 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var invertBatteryPower: Bool
     public var alwaysShowWattsInStatusBar: Bool
     public var reserveSocPercent: Int
-    public var demoModeEnabled: Bool
     public var customDeviceName: String
     public var statusBarBatteryStyle: StatusBarBatteryStyle
     public var showBatteryTempInStatusBar: Bool
     public var showPowerInStatusBar: Bool
+    public var automaticDiscoveryEnabled: Bool
+    public var discoveredDeviceMAC: String?
 
     private static let defaultsKey = "MarstekStatus.settings"
     private static let defaultPort: UInt16 = 30000
 
     private enum CodingKeys: String, CodingKey {
         case deviceIP, udpPort, pollIntervalSeconds, invertBatteryPower
-        case alwaysShowWattsInStatusBar, reserveSocPercent, demoModeEnabled, customDeviceName
+        case alwaysShowWattsInStatusBar, reserveSocPercent, customDeviceName
         case statusBarBatteryStyle, showBatteryTempInStatusBar, showPowerInStatusBar
+        case automaticDiscoveryEnabled, discoveredDeviceMAC
     }
 
     public init(deviceIP: String = "", udpPort: UInt16 = 30000, pollIntervalSeconds: Int = 15,
                 invertBatteryPower: Bool = false, alwaysShowWattsInStatusBar: Bool = false,
-                reserveSocPercent: Int = 12, demoModeEnabled: Bool = false, customDeviceName: String = "",
+                reserveSocPercent: Int = 12, customDeviceName: String = "",
                 statusBarBatteryStyle: StatusBarBatteryStyle = .icon, showBatteryTempInStatusBar: Bool = false,
-                showPowerInStatusBar: Bool = true) {
+                showPowerInStatusBar: Bool = true, automaticDiscoveryEnabled: Bool = false,
+                discoveredDeviceMAC: String? = nil) {
         self.deviceIP = deviceIP
         self.udpPort = udpPort
         self.pollIntervalSeconds = pollIntervalSeconds
         self.invertBatteryPower = invertBatteryPower
         self.alwaysShowWattsInStatusBar = alwaysShowWattsInStatusBar
         self.reserveSocPercent = reserveSocPercent
-        self.demoModeEnabled = demoModeEnabled
         self.customDeviceName = customDeviceName
         self.statusBarBatteryStyle = statusBarBatteryStyle
         self.showBatteryTempInStatusBar = showBatteryTempInStatusBar
         self.showPowerInStatusBar = showPowerInStatusBar
+        self.automaticDiscoveryEnabled = automaticDiscoveryEnabled
+        self.discoveredDeviceMAC = discoveredDeviceMAC
     }
 
     public init(from decoder: any Decoder) throws {
@@ -55,11 +59,12 @@ public struct AppSettings: Codable, Sendable, Equatable {
             invertBatteryPower: try values.decode(Bool.self, forKey: .invertBatteryPower),
             alwaysShowWattsInStatusBar: try values.decode(Bool.self, forKey: .alwaysShowWattsInStatusBar),
             reserveSocPercent: try values.decode(Int.self, forKey: .reserveSocPercent),
-            demoModeEnabled: try values.decode(Bool.self, forKey: .demoModeEnabled),
             customDeviceName: try values.decode(String.self, forKey: .customDeviceName),
             statusBarBatteryStyle: try values.decodeIfPresent(StatusBarBatteryStyle.self, forKey: .statusBarBatteryStyle) ?? .icon,
             showBatteryTempInStatusBar: try values.decodeIfPresent(Bool.self, forKey: .showBatteryTempInStatusBar) ?? false,
-            showPowerInStatusBar: try values.decodeIfPresent(Bool.self, forKey: .showPowerInStatusBar) ?? true
+            showPowerInStatusBar: try values.decodeIfPresent(Bool.self, forKey: .showPowerInStatusBar) ?? true,
+            automaticDiscoveryEnabled: try values.decodeIfPresent(Bool.self, forKey: .automaticDiscoveryEnabled) ?? false,
+            discoveredDeviceMAC: try values.decodeIfPresent(String.self, forKey: .discoveredDeviceMAC)
         )
     }
 

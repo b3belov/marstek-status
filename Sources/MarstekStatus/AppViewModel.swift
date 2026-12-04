@@ -6,7 +6,13 @@ import ServiceManagement
 
 @MainActor @Observable
 final class AppViewModel {
-    enum Page { case dashboard, settings }
+    enum Page { case dashboard, settings, diagnostics }
+
+    struct ConnectionEvent: Identifiable {
+        let id = UUID()
+        let timestamp = Date()
+        let message: String
+    }
 
     var page: Page = .dashboard
     var settings: AppSettings {
@@ -24,6 +30,8 @@ final class AppViewModel {
     private(set) var historyError: String?
     private(set) var rawESStatus: String?
     private(set) var rawBatStatus: String?
+    private(set) var connectionLog: [ConnectionEvent] = []
+    let deviceLog = BluetoothDeviceLog()
     private(set) var selectedDate = Calendar.autoupdatingCurrent.startOfDay(for: Date())
     private(set) var selectedDaySamples: [TelemetrySample] = []
     private(set) var dailySummary = EnergyCalculator.summarize([])
@@ -39,14 +47,15 @@ final class AppViewModel {
     private(set) var launchAtLoginMessage: String?
 
     @ObservationIgnored var statusBarUpdateHandler: (() -> Void)?
-    private let liveTransport: any MarstekTransport
-    private let demoTransport: DemoMarstekTransport
+    private let transport: any MarstekTransport
     private let history: HistoryStore
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var pollGeneration = 0
     @ObservationIgnored private var lastManualRefresh: ContinuousClock.Instant?
     @ObservationIgnored private var historyTask: Task<Void, Never>?
     @ObservationIgnored private var connectionTask: Task<Void, Never>?
+    @ObservationIgnored private var discoveryTask: Task<Void, Never>?
+    @ObservationIgnored private var discoveryIsAutomatic = false
     @ObservationIgnored private var lastES: ESStatusResult?
     @ObservationIgnored private var lastBat: BatStatusResult?
     @ObservationIgnored private var lastMode: ESModeResult?
@@ -57,31 +66,27 @@ final class AppViewModel {
     @ObservationIgnored private var today = Calendar.autoupdatingCurrent.startOfDay(for: Date())
     private var reportedDeviceName: String?
 
-    init(settings: AppSettings = .load(), liveTransport: any MarstekTransport = MarstekUDPClient(),
-         demoTransport: DemoMarstekTransport = DemoMarstekTransport(), history: HistoryStore = HistoryStore()) {
+    init(settings: AppSettings = .load(), transport: any MarstekTransport = MarstekUDPClient(),
+         history: HistoryStore = HistoryStore()) {
         self.settings = settings
-        self.liveTransport = liveTransport
-        self.demoTransport = demoTransport
+        self.transport = transport
         self.history = history
     }
 
     var deviceIP: String { settings.deviceIP.trimmingCharacters(in: .whitespacesAndNewlines) }
-    var isConfigured: Bool { !deviceIP.isEmpty || settings.demoModeEnabled }
+    var isConfigured: Bool { !deviceIP.isEmpty }
     var deviceName: String {
         let custom = settings.customDeviceName.trimmingCharacters(in: .whitespacesAndNewlines)
         if !custom.isEmpty { return custom }
-        if settings.demoModeEnabled { return "Marstek Venus E" }
         return reportedDeviceName ?? "Marstek Status"
     }
     var historyDirectory: URL { history.baseDirectory }
     var canStepForward: Bool { !Calendar.autoupdatingCurrent.isDateInToday(selectedDate) }
-    var canStepBack: Bool {
-        !settings.demoModeEnabled || Calendar.autoupdatingCurrent.isDateInToday(selectedDate)
-    }
 
     func start() {
         updateLaunchAtLoginStatus()
         loadSelectedDay()
+        scheduleAutomaticDiscovery()
         restartPolling()
         Task { [weak self, history] in
             do { try await history.pruneOlderThan() }
@@ -96,7 +101,12 @@ final class AppViewModel {
             lastManualRefresh = now
         }
         updateDayIfNeeded()
+        if force { scheduleAutomaticDiscovery(replaceAutomatic: true) }
         restartPolling(forceDetails: true)
+    }
+
+    func networkDidChange() {
+        scheduleAutomaticDiscovery(after: .milliseconds(750), replaceAutomatic: true)
     }
 
     func resetToToday() {
@@ -107,25 +117,94 @@ final class AppViewModel {
         let calendar = Calendar.autoupdatingCurrent
         let currentDay = calendar.startOfDay(for: Date())
         guard let date = calendar.date(byAdding: .day, value: offset, to: selectedDate), date <= currentDay else { return }
-        if settings.demoModeEnabled, let yesterday = calendar.date(byAdding: .day, value: -1, to: currentDay), date < yesterday {
-            return
-        }
         selectDay(date)
     }
 
-    func discoverDevices(port: UInt16? = nil) async {
+    func discoverDevices(port: UInt16? = nil) {
         guard !isDiscovering else { return }
-        let port = port ?? settings.udpPort
+        startDiscovery(port: port ?? settings.udpPort, automatic: false)
+    }
+
+    private func scheduleAutomaticDiscovery(after delay: Duration = .zero, retryIfOffline: Bool = false,
+                                            replaceAutomatic: Bool = false) {
+        guard settings.automaticDiscoveryEnabled,
+              discoveryTask == nil || (replaceAutomatic && discoveryIsAutomatic) else { return }
+        startDiscovery(port: settings.udpPort, automatic: true, after: delay, retryIfOffline: retryIfOffline)
+    }
+
+    private func startDiscovery(port: UInt16, automatic: Bool, after delay: Duration = .zero,
+                                retryIfOffline: Bool = false) {
+        cancelDiscovery()
+        discoveryIsAutomatic = automatic
+        discoveryTask = Task { [weak self] in
+            if delay > .zero {
+                do { try await Task.sleep(for: delay) }
+                catch { return }
+            }
+            guard let self, !Task.isCancelled else { return }
+            if retryIfOffline && isOnline {
+                discoveryTask = nil
+                return
+            }
+            await scanLAN(port: port)
+        }
+    }
+
+    private func cancelDiscovery() {
+        discoveryTask?.cancel()
+        discoveryTask = nil
+        isDiscovering = false
+    }
+
+    private func scanLAN(port: UInt16) async {
         discoveryPort = port
         isDiscovering = true
         discoveryMessage = nil
         discoveredDevices = []
-        defer { isDiscovering = false }
         do {
-            discoveredDevices = try await liveTransport.discoverDevices(port: port)
+            let devices = try await transport.discoverDevices(port: port)
+            guard !Task.isCancelled else { return }
+            discoveredDevices = devices
             if discoveredDevices.isEmpty { discoveryMessage = "No devices found. Check that Local API is enabled." }
         } catch {
+            guard !Task.isCancelled else { return }
             discoveryMessage = error.localizedDescription
+        }
+        isDiscovering = false
+        discoveryTask = nil
+        guard settings.automaticDiscoveryEnabled else { return }
+        if port == settings.udpPort, !discoveredDevices.isEmpty {
+            applyAutomaticDiscovery(port: port)
+        }
+        if !isOnline { scheduleAutomaticDiscovery(after: .seconds(30), retryIfOffline: true) }
+    }
+
+    private func applyAutomaticDiscovery(port: UInt16) {
+        let candidates = discoveredDevices.filter { $0.ip?.isEmpty == false }
+        let device: MarstekDeviceInfo?
+        if let savedMAC = settings.discoveredDeviceMAC {
+            device = candidates.first { $0.identityMACs.contains(savedMAC) }
+        } else if let current = candidates.first(where: { $0.ip == deviceIP }) {
+            device = current
+        } else if candidates.count == 1, deviceIP.isEmpty || pollError != nil {
+            device = candidates.first
+        } else {
+            device = nil
+        }
+
+        guard let device, let address = device.ip else {
+            if !isOnline, !candidates.isEmpty {
+                discoveryMessage = settings.discoveredDeviceMAC == nil
+                    ? "Select a battery to monitor." : "Waiting to rediscover the saved battery."
+            }
+            return
+        }
+        let previousAddress = deviceIP
+        selectDevice(device, port: port)
+        if previousAddress != address {
+            let message = previousAddress.isEmpty ? "Added battery at \(address)." : "Updated battery address to \(address)."
+            discoveryMessage = message
+            recordConnectionEvent(message)
         }
     }
 
@@ -134,9 +213,21 @@ final class AppViewModel {
         var updated = settings
         updated.deviceIP = ip.trimmingCharacters(in: .whitespacesAndNewlines)
         if let port { updated.udpPort = port }
-        updated.demoModeEnabled = false
+        let identities = device.identityMACs
+        if updated.discoveredDeviceMAC.map(identities.contains) != true {
+            updated.discoveredDeviceMAC = identities.first
+        }
         settings = updated
         reportedDeviceName = device.device
+    }
+
+    func applyConnection(host: String, port: UInt16, name: String) {
+        var updated = settings
+        if host != deviceIP { updated.discoveredDeviceMAC = nil }
+        updated.deviceIP = host
+        updated.udpPort = port
+        updated.customDeviceName = name
+        settings = updated
     }
 
     func testConnection(host: String, port: UInt16) {
@@ -149,16 +240,15 @@ final class AppViewModel {
             return
         }
         isTestingConnection = true
-        connectionTask = Task { [weak self, liveTransport] in
+        connectionTask = Task { [weak self, transport] in
             do {
-                let (_, raw) = try await liveTransport.getESStatus(ip: host, port: port)
+                let (_, raw) = try await transport.getESStatus(ip: host, port: port)
                 guard !Task.isCancelled, let self else { return }
-                if !settings.demoModeEnabled, host == deviceIP, port == settings.udpPort {
-                    reportedDeviceName = deviceName(from: raw) ?? reportedDeviceName
+                if host == deviceIP, port == settings.udpPort {
+                    rememberDevice(from: raw, refreshName: true)
                 }
                 connectionSucceeded = true
-                let demoHint = settings.demoModeEnabled ? " Turn off Demo Mode to view live telemetry." : ""
-                connectionMessage = "Connected to \(host):\(port).\(demoHint)"
+                connectionMessage = "Connected to \(host):\(port)."
                 isTestingConnection = false
             } catch {
                 guard !Task.isCancelled, let self else { return }
@@ -202,22 +292,22 @@ final class AppViewModel {
     }
 
     private func settingsDidChange(from old: AppSettings) {
-        let demoChanged = old.demoModeEnabled != settings.demoModeEnabled
         let connectionChanged = old.deviceIP != settings.deviceIP || old.udpPort != settings.udpPort
+        let discoveryChanged = old.automaticDiscoveryEnabled != settings.automaticDiscoveryEnabled
+        if discoveryChanged || connectionChanged {
+            cancelDiscovery()
+        }
         if connectionChanged {
             connectionTask?.cancel()
             isTestingConnection = false
             connectionSucceeded = false
             connectionMessage = nil
-        }
-        if demoChanged || connectionChanged {
             healthTracker.reset()
             syncConnectionHealth()
-        }
-        if demoChanged || (connectionChanged && !settings.demoModeEnabled) {
             sample = nil
             rawESStatus = nil
             rawBatStatus = nil
+            connectionLog = []
             lastES = nil
             lastBat = nil
             lastMode = nil
@@ -225,17 +315,16 @@ final class AppViewModel {
             reportedDeviceName = nil
             tick = 0
             detailRetryCount = 0
-            if demoChanged { resetToToday() }
-            restartPolling(delay: demoChanged ? .zero : .milliseconds(450))
-        } else if connectionChanged || old.pollIntervalSeconds != settings.pollIntervalSeconds {
+            restartPolling(delay: .milliseconds(450))
+        } else if old.pollIntervalSeconds != settings.pollIntervalSeconds {
             restartPolling()
         }
-        if old.invertBatteryPower != settings.invertBatteryPower {
-            if let lastES, let sample {
-                self.sample = PowerMetricsNormalizer.normalize(es: lastES, bat: lastBat, mode: lastMode, wifi: lastWifi,
-                                                               settings: settings, timestamp: sample.timestamp)
-            }
-            if settings.demoModeEnabled { loadSelectedDay(replaceExisting: true) }
+        if old.invertBatteryPower != settings.invertBatteryPower, let lastES, let sample {
+            self.sample = PowerMetricsNormalizer.normalize(es: lastES, bat: lastBat, mode: lastMode, wifi: lastWifi,
+                                                           settings: settings, timestamp: sample.timestamp)
+        }
+        if discoveryChanged || old.udpPort != settings.udpPort || (connectionChanged && deviceIP.isEmpty) {
+            scheduleAutomaticDiscovery()
         }
         statusBarUpdateHandler?()
     }
@@ -274,8 +363,6 @@ final class AppViewModel {
         let interval = settings.pollIntervalSeconds
         guard isCurrentPoll(generation) else { return interval }
         updateDayIfNeeded()
-        let demo = settings.demoModeEnabled
-        let transport: any MarstekTransport = demo ? demoTransport : liveTransport
         let host = deviceIP
         let port = settings.udpPort
         tick += 1
@@ -314,20 +401,21 @@ final class AppViewModel {
                 detailRetryCount = 0
             }
             rawESStatus = raw
-            if !demo, reportedDeviceName == nil { reportedDeviceName = deviceName(from: raw) }
+            rememberDevice(from: raw)
             let sample = PowerMetricsNormalizer.normalize(es: es, bat: lastBat, mode: lastMode, wifi: lastWifi,
                                                           settings: settings, timestamp: timestamp)
             self.sample = sample
+            if !isOnline || transientPollError != nil {
+                recordConnectionEvent("Device responded.")
+            }
             healthTracker.recordSuccess()
             syncConnectionHealth()
             statusBarUpdateHandler?()
-            if !demo {
+            guard isCurrentPoll(generation) else { return interval }
+            do { try await history.append(sample) }
+            catch {
                 guard isCurrentPoll(generation) else { return interval }
-                do { try await history.append(sample) }
-                catch {
-                    guard isCurrentPoll(generation) else { return interval }
-                    historyError = error.localizedDescription
-                }
+                historyError = error.localizedDescription
             }
             guard isCurrentPoll(generation) else { return interval }
             if HistoryStore.dayKey(for: sample.timestamp) == HistoryStore.dayKey(for: selectedDate) {
@@ -342,9 +430,18 @@ final class AppViewModel {
 
     private func recordPollFailure(_ error: any Error) {
         let isFatal = if case .invalidAddress? = error as? MarstekTransportError { true } else { false }
-        healthTracker.recordFailure(error.localizedDescription, hasSample: sample != nil, isFatal: isFatal)
+        let message = error.localizedDescription
+        let wasOnline = isOnline
+        healthTracker.recordFailure(message, hasSample: sample != nil, isFatal: isFatal)
         syncConnectionHealth()
+        recordConnectionEvent(wasOnline && !isOnline ? "Device went offline. \(message)" : message)
         statusBarUpdateHandler?()
+        if healthTracker.consecutiveFailures == 1 || !isOnline { scheduleAutomaticDiscovery() }
+    }
+
+    private func recordConnectionEvent(_ message: String) {
+        connectionLog.insert(ConnectionEvent(message: message), at: 0)
+        if connectionLog.count > 50 { connectionLog.removeLast() }
     }
 
     private func syncConnectionHealth() {
@@ -353,10 +450,17 @@ final class AppViewModel {
         transientPollError = healthTracker.transientError
     }
 
-    private func deviceName(from raw: String) -> String? {
-        guard let response = try? JSONDecoder().decode(RPCResponse<ESStatusResult>.self, from: Data(raw.utf8)),
-              let name = response.src?.split(separator: "-", maxSplits: 1).first else { return nil }
-        return String(name)
+    private func rememberDevice(from raw: String, refreshName: Bool = false) {
+        let needsName = refreshName || reportedDeviceName == nil
+        let needsIdentity = settings.automaticDiscoveryEnabled && settings.discoveredDeviceMAC == nil
+        guard needsName || needsIdentity,
+              let source = (try? JSONDecoder().decode(RPCResponse<ESStatusResult>.self, from: Data(raw.utf8)))?.src else { return }
+        if needsName, let name = source.split(separator: "-", maxSplits: 1).first {
+            reportedDeviceName = String(name)
+        }
+        if needsIdentity, let mac = MarstekDeviceInfo(src: source).identityMACs.first {
+            settings.discoveredDeviceMAC = mac
+        }
     }
 
     private func updateDayIfNeeded() {
@@ -370,27 +474,19 @@ final class AppViewModel {
     private func selectDay(_ date: Date) {
         selectedDate = date
         publishDaySamples([])
-        loadSelectedDay(replaceExisting: true)
+        loadSelectedDay()
     }
 
-    private func loadSelectedDay(replaceExisting: Bool = false) {
+    private func loadSelectedDay() {
         historyTask?.cancel()
-        let date = selectedDate
-        let settings = settings
-        let dayKey = HistoryStore.dayKey(for: date)
-        historyTask = Task { [weak self, history, demoTransport] in
+        let dayKey = HistoryStore.dayKey(for: selectedDate)
+        historyTask = Task { [weak self, history] in
             do {
-                let records = settings.demoModeEnabled
-                    ? await demoTransport.timeline(for: date, settings: settings)
-                    : try await history.loadSamples(for: dayKey)
-                guard !Task.isCancelled, let self,
-                      HistoryStore.dayKey(for: self.selectedDate) == dayKey,
-                      self.settings.demoModeEnabled == settings.demoModeEnabled else { return }
-                publishDaySamples(replaceExisting ? records : selectedDaySamples + records)
+                let records = try await history.loadSamples(for: dayKey)
+                guard !Task.isCancelled, let self, HistoryStore.dayKey(for: self.selectedDate) == dayKey else { return }
+                publishDaySamples(records + selectedDaySamples)
             } catch {
-                guard !Task.isCancelled, let self,
-                      HistoryStore.dayKey(for: self.selectedDate) == dayKey,
-                      self.settings.demoModeEnabled == settings.demoModeEnabled else { return }
+                guard !Task.isCancelled, let self, HistoryStore.dayKey(for: self.selectedDate) == dayKey else { return }
                 historyError = error.localizedDescription
             }
         }

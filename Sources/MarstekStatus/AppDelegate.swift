@@ -1,9 +1,12 @@
 import AppKit
+import Network
 import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSMenuDelegate, NSMenuItemValidation {
     private let model = AppViewModel()
+    private let updates = ReleaseUpdates()
+    private let networkMonitor = NWPathMonitor()
     private let popover = NSPopover()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var globalMouseMonitor: Any?
@@ -19,8 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMainMenu()
-        popover.contentViewController = NSHostingController(rootView: PopoverRootView(model: model))
-        popover.contentSize = NSSize(width: 400, height: 600)
+        popover.contentViewController = NSHostingController(rootView: PopoverRootView(model: model, updates: updates))
+        popover.contentSize = PopoverRootView.contentSize
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
@@ -35,9 +38,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(didWake),
                                                           name: NSWorkspace.didWakeNotification, object: nil)
         model.start()
+        networkMonitor.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor [weak self] in self?.model.networkDidChange() }
+        }
+        networkMonitor.start(queue: .main)
+        updates.start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        networkMonitor.cancel()
+        updates.stop()
         stopMouseMonitor()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }

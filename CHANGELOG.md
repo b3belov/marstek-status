@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-04
+
+### Added
+
+- Automatic LAN discovery can add a battery and reconnect to the same device after its IP address changes.
+- New-version notices for stable GitHub releases appear in the footer and can be delivered as macOS notifications.
+- A dedicated Diagnostics view exposes raw responses, recent connection events, and an on-demand Bluetooth reader for the Venus E 3.0 event log.
+- An info card explains when **Always show Watts in status bar** keeps the reading in watts.
+
+### Changed
+
+- The popover is taller and keeps the version, GitHub link, and Quit button visible across Dashboard, Settings, and Diagnostics.
+
+### Fixed
+
+- Local builds use the latest changelog version by default, and release archive names match the version in the app bundle.
+
+### Removed
+
+- Demo Mode and simulated battery telemetry.
+
 ## [1.1.0] - 2026-12-04
 
 ### Added

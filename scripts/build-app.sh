@@ -3,8 +3,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-VERSION="${APP_VERSION:-1.0.0}"
+VERSION="${APP_VERSION:-$(awk -F '[][]' '/^## \[[0-9]+\.[0-9]+\.[0-9]+/ { print $2; exit }' CHANGELOG.md)}"
 VERSION="${VERSION#v}"
+if [[ -z "$VERSION" ]]; then
+    printf 'Set APP_VERSION or add a versioned entry to CHANGELOG.md.\n' >&2
+    exit 1
+fi
 APP_BUILD="${APP_BUILD:-1}"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 
@@ -53,21 +57,19 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <string>MarstekStatus</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
-    <key>CFBundleVersion</key>
-    <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Marstek Status uses your local network to discover and read telemetry from your Marstek device.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Marstek Status uses Bluetooth when you choose to read the event log from a nearby Marstek battery.</string>
 </dict>
 </plist>
 PLIST
-plutil -replace CFBundleShortVersionString -string "$VERSION" "$app/Contents/Info.plist"
-plutil -replace CFBundleVersion -string "$APP_BUILD" "$app/Contents/Info.plist"
+plutil -insert CFBundleShortVersionString -string "$VERSION" "$app/Contents/Info.plist"
+plutil -insert CFBundleVersion -string "$APP_BUILD" "$app/Contents/Info.plist"
 
 make_icon() {
     local directory="$1" size
