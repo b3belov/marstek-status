@@ -4,22 +4,36 @@ import MarstekCore
 @MainActor
 enum StatusBarRenderer {
     static func update(_ button: NSStatusBarButton, sample: TelemetrySample?, settings: AppSettings, isConfigured: Bool) {
-        button.image = batteryImage(isConfigured ? sample : nil)
-        button.imagePosition = .imageLeading
-        if !isConfigured {
-            button.attributedTitle = NSAttributedString(string: " Setup")
-            button.setAccessibilityLabel("Marstek Status, setup")
-        } else if let sample {
-            let power = EnergyCalculator.formatPower(watts: sample.netBatteryW,
-                                                     alwaysWatts: settings.alwaysShowWattsInStatusBar)
-            button.attributedTitle = NSAttributedString(string: " \(power)", attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-            ])
-            button.setAccessibilityLabel("Marstek Status, \(Int(sample.soc.rounded())) percent, \(power)")
+        let configuredSample = isConfigured ? sample : nil
+        let presentation = StatusBarPresentation.build(sample: configuredSample, settings: settings, isConfigured: isConfigured)
+        if presentation.showsBatteryIcon {
+            button.image = batteryImage(configuredSample)
+        } else if presentation.usesFallbackIcon {
+            button.image = fallbackSymbolImage() ?? batteryImage(configuredSample)
         } else {
-            button.attributedTitle = NSAttributedString(string: " Offline")
-            button.setAccessibilityLabel("Marstek Status, offline")
+            button.image = nil
         }
+
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        if button.image != nil && !presentation.text.isEmpty {
+            button.imagePosition = .imageLeading
+            button.attributedTitle = NSAttributedString(string: " \(presentation.text)", attributes: [.font: font])
+        } else if button.image != nil {
+            button.imagePosition = .imageOnly
+            button.attributedTitle = NSAttributedString(string: "")
+        } else {
+            button.imagePosition = .noImage
+            button.attributedTitle = NSAttributedString(string: presentation.text, attributes: [.font: font])
+        }
+        button.setAccessibilityLabel(presentation.accessibilityLabel)
+    }
+
+    private static func fallbackSymbolImage() -> NSImage? {
+        let configuration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
+        let image = NSImage(systemSymbolName: "bolt.batteryblock", accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration)
+        image?.isTemplate = true
+        return image
     }
 
     private static func batteryImage(_ sample: TelemetrySample?) -> NSImage {

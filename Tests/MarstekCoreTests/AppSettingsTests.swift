@@ -15,7 +15,8 @@ private func withSettingsDefaults(_ check: (UserDefaults) throws -> Void) throws
     try withSettingsDefaults { defaults in
         let original = AppSettings(deviceIP: " \tvenus.local\n", udpPort: 31000, pollIntervalSeconds: 30,
                                    invertBatteryPower: true, alwaysShowWattsInStatusBar: true, reserveSocPercent: 42,
-                                   demoModeEnabled: true, customDeviceName: " Garage battery \n")
+                                   demoModeEnabled: true, customDeviceName: " Garage battery \n",
+                                   statusBarBatteryStyle: .text, showBatteryTempInStatusBar: true, showPowerInStatusBar: false)
         var expected = original
         expected.deviceIP = "venus.local"
         expected.customDeviceName = "Garage battery"
@@ -27,6 +28,32 @@ private func withSettingsDefaults(_ check: (UserDefaults) throws -> Void) throws
 
         defaults.set(try JSONEncoder().encode(original), forKey: settingsKey)
         #expect(AppSettings.load(from: defaults) == expected)
+    }
+}
+
+@Test func legacySettingsKeepConnectionAndDefaultStatusBarOptions() throws {
+    let data = Data("""
+        {
+            "deviceIP": "192.168.1.100",
+            "udpPort": 31000,
+            "pollIntervalSeconds": 15,
+            "invertBatteryPower": false,
+            "alwaysShowWattsInStatusBar": true,
+            "reserveSocPercent": 12,
+            "demoModeEnabled": false,
+            "customDeviceName": "Garage battery"
+        }
+        """.utf8)
+    let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
+    #expect(decoded.deviceIP == "192.168.1.100")
+    #expect(decoded.udpPort == 31000)
+    #expect(decoded.statusBarBatteryStyle == .icon)
+    #expect(!decoded.showBatteryTempInStatusBar)
+    #expect(decoded.showPowerInStatusBar)
+
+    try withSettingsDefaults { defaults in
+        defaults.set(data, forKey: settingsKey)
+        #expect(AppSettings.load(from: defaults) == decoded)
     }
 }
 

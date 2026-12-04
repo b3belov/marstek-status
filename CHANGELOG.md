@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-04
+
+### Added
+
+- Status bar battery display selector (**Icon**, **Text**, or **Hidden**) with a compact fallback icon when all elements are hidden.
+- Toggles to show or hide load (charge/discharge power) and battery temperature (`°C`) in the status bar.
+- Pinned Settings footer showing the app version, clickable GitHub repository link with Octocat icon, and **Quit**.
+
 ## [1.0.1] - 2026-12-04
 
 ### Fixed
