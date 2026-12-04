@@ -200,6 +200,9 @@ struct SettingsView: View {
     private var diagnostics: some View {
         DisclosureGroup("Diagnostics", isExpanded: $diagnosticsExpanded) {
             VStack(alignment: .leading, spacing: 8) {
+                if let transient = model.transientPollError, !transient.isEmpty, model.isOnline {
+                    Text("Last transient timeout: \(transient)").font(.caption).foregroundStyle(.secondary)
+                }
                 diagnosticJSON("ES.GetStatus", json: model.rawESStatus)
                 diagnosticJSON("Bat.GetStatus", json: model.rawBatStatus)
                 Button(copied ? "Copied" : "Copy JSON") { copyJSON() }

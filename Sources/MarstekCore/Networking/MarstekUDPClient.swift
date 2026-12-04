@@ -18,8 +18,21 @@ public enum MarstekTransportError: LocalizedError, Sendable {
 }
 
 public actor MarstekUDPClient: MarstekTransport {
+    private final class ManagedSocket: @unchecked Sendable {
+        let fd: Int32
+        let port: UInt16
+
+        init(fd: Int32, port: UInt16) {
+            self.fd = fd
+            self.port = port
+        }
+
+        deinit { Darwin.close(fd) }
+    }
+
     private let clock = ContinuousClock()
     private let ioQueue = DispatchQueue(label: "com.marstekstatus.udp", qos: .utility)
+    private var activeSocket: ManagedSocket?
     private var lastSend: ContinuousClock.Instant?
     private var requestID = 0
     private var busy = false
@@ -31,15 +44,17 @@ public actor MarstekUDPClient: MarstekTransport {
         await acquire()
         defer { release() }
         try Task.checkCancellation()
-        let descriptor = try Self.openSocket(port: port)
-        defer { Darwin.close(descriptor) }
+        let descriptor = try socket(for: port)
         let request = RPCRequest(id: 0, method: .getDevice, params: EmptyOrBleMacParams())
         let payload = try JSONEncoder().encode(request)
         let broadcast = try Self.address(ip: "255.255.255.255", port: port)
         let destinations = [broadcast] + Self.directedBroadcasts(port: port)
         var sent = false
         var sendError: MarstekTransportError?
+        // Keep the socket open for the whole burst if an individual interface send fails.
+        defer { if sendError != nil { activeSocket = nil } }
         try await waitForSendSlot()
+        Self.drainSocket(descriptor)
         for destination in destinations {
             do {
                 try send(payload, to: destination, using: descriptor)
@@ -111,16 +126,21 @@ public actor MarstekUDPClient: MarstekTransport {
         defer { release() }
         try Task.checkCancellation()
         let destination = try await performIO { _ in try Self.address(ip: ip, port: port) }
-        let descriptor = try Self.openSocket(port: port)
-        defer { Darwin.close(descriptor) }
+        let descriptor = try socket(for: port)
         requestID = requestID == Int.max ? 1 : requestID + 1
         let request = RPCRequest(id: requestID, method: method, params: params)
         let payload = try JSONEncoder().encode(request)
-        for attempt in 0...1 {
-            if attempt == 1 { try await clock.sleep(for: .milliseconds(400)) }
+        for attempt in 0...2 {
+            if attempt > 0 { try await clock.sleep(for: .milliseconds(750 * attempt)) }
             try await waitForSendSlot()
-            try send(payload, to: destination, using: descriptor)
-            let deadline = clock.now.advanced(by: .milliseconds(3000))
+            if attempt == 0 { Self.drainSocket(descriptor) }
+            do {
+                try send(payload, to: destination, using: descriptor)
+            } catch let error as MarstekTransportError {
+                activeSocket = nil
+                throw error
+            }
+            let deadline = clock.now.advanced(by: .milliseconds(3500))
             while let packet = try await receive(from: descriptor, until: deadline) {
                 guard packet.sender.sin_addr.s_addr == destination.sin_addr.s_addr,
                       let response = try? JSONDecoder().decode(RPCResponse<Result>.self, from: packet.data),
@@ -154,7 +174,7 @@ public actor MarstekUDPClient: MarstekTransport {
 
     private func waitForSendSlot() async throws {
         if let lastSend {
-            try await clock.sleep(until: lastSend.advanced(by: .milliseconds(350)))
+            try await clock.sleep(until: lastSend.advanced(by: .milliseconds(1000)))
         }
     }
 
@@ -197,8 +217,13 @@ public actor MarstekUDPClient: MarstekTransport {
 
     private func receive(from descriptor: Int32, until deadline: ContinuousClock.Instant) async throws
         -> (data: Data, sender: sockaddr_in)? {
-        try await performIO { cancelled in
-            try Self.receivePacket(from: descriptor, until: deadline, cancelled: cancelled)
+        do {
+            return try await performIO { cancelled in
+                try Self.receivePacket(from: descriptor, until: deadline, cancelled: cancelled)
+            }
+        } catch {
+            if !(error is CancellationError) { activeSocket = nil }
+            throw error
         }
     }
 
@@ -233,6 +258,22 @@ public actor MarstekUDPClient: MarstekTransport {
     }
 
     private static let addressLength = socklen_t(MemoryLayout<sockaddr_in>.size)
+
+    private func socket(for port: UInt16) throws -> Int32 {
+        if let activeSocket, activeSocket.port == port { return activeSocket.fd }
+        activeSocket = nil
+        let socket = ManagedSocket(fd: try Self.openSocket(port: port), port: port)
+        activeSocket = socket
+        return socket.fd
+    }
+
+    private static func drainSocket(_ descriptor: Int32) {
+        var byte: UInt8 = 0
+        for _ in 0..<64 {
+            // A short read discards the remainder of the UDP datagram.
+            guard Darwin.recvfrom(descriptor, &byte, 1, MSG_DONTWAIT, nil, nil) >= 0 else { return }
+        }
+    }
 
     private static func openSocket(port: UInt16) throws -> Int32 {
         let descriptor = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)

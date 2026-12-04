@@ -4,6 +4,11 @@
 
 Marstek Status is a native macOS menu bar app for monitoring a Marstek battery over the local network. It shows state of charge and live net battery power in the menu bar. The popover adds live telemetry, estimated charge or discharge time, a daily history chart, and energy totals. Right-click the menu bar item for Refresh Now, Settings, and Quit.
 
+<p align="left">
+  <img src="assets/screenshot-dashboard.png" width="380" alt="Marstek Status dashboard popover">
+  <img src="assets/screenshot-settings.png" width="380" alt="Marstek Status settings view">
+</p>
+
 ## Download & Install
 
 Download the universal build for macOS 14 or later from [GitHub Releases](https://github.com/b3belov/marstek-status/releases).

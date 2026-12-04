@@ -20,6 +20,7 @@ final class AppViewModel {
     private(set) var isOnline = false
     private(set) var isPolling = false
     private(set) var pollError: String?
+    private(set) var transientPollError: String?
     private(set) var historyError: String?
     private(set) var rawESStatus: String?
     private(set) var rawBatStatus: String?
@@ -52,6 +53,7 @@ final class AppViewModel {
     @ObservationIgnored private var lastWifi: WifiStatusResult?
     @ObservationIgnored private var tick = 0
     @ObservationIgnored private var detailRetryCount = 0
+    @ObservationIgnored private var healthTracker = ConnectionHealthTracker(offlineThreshold: 3)
     @ObservationIgnored private var today = Calendar.autoupdatingCurrent.startOfDay(for: Date())
     private var reportedDeviceName: String?
 
@@ -208,10 +210,12 @@ final class AppViewModel {
             connectionSucceeded = false
             connectionMessage = nil
         }
+        if demoChanged || connectionChanged {
+            healthTracker.reset()
+            syncConnectionHealth()
+        }
         if demoChanged || (connectionChanged && !settings.demoModeEnabled) {
             sample = nil
-            isOnline = false
-            pollError = nil
             rawESStatus = nil
             rawBatStatus = nil
             lastES = nil
@@ -223,7 +227,7 @@ final class AppViewModel {
             detailRetryCount = 0
             if demoChanged { resetToToday() }
             restartPolling(delay: demoChanged ? .zero : .milliseconds(450))
-        } else if old.pollIntervalSeconds != settings.pollIntervalSeconds {
+        } else if connectionChanged || old.pollIntervalSeconds != settings.pollIntervalSeconds {
             restartPolling()
         }
         if old.invertBatteryPower != settings.invertBatteryPower {
@@ -257,7 +261,7 @@ final class AppViewModel {
                 return
             } catch {
                 guard let self, isCurrentPoll(generation) else { return }
-                pollError = error.localizedDescription
+                recordPollFailure(error)
             }
         }
     }
@@ -275,10 +279,9 @@ final class AppViewModel {
         let host = deviceIP
         let port = settings.udpPort
         tick += 1
-        let firstTick = tick == 1
-        let fetchDetails = firstTick || tick.isMultiple(of: 4) || forceDetails || lastES == nil
-        let retryDetails = lastES != nil && (lastBat == nil || lastMode == nil) && detailRetryCount < 3
-        let fetchWifi = firstTick || tick.isMultiple(of: 20) || lastES == nil
+        let plan = PollScheduler.plan(tick: tick, forceDetails: forceDetails, hasES: lastES != nil,
+                                      hasBat: lastBat != nil, hasMode: lastMode != nil, hasWifi: lastWifi != nil,
+                                      detailRetryCount: detailRetryCount)
         isPolling = true
         defer { if isCurrentPoll(generation) { isPolling = false } }
         do {
@@ -288,15 +291,15 @@ final class AppViewModel {
             var battery: (BatStatusResult, String)?
             var mode: (ESModeResult, String)?
             var wifi: (WifiStatusResult, String)?
-            if fetchDetails || (retryDetails && lastBat == nil) {
+            if plan.fetchBat {
                 battery = try? await transport.getBatStatus(ip: host, port: port)
                 guard isCurrentPoll(generation) else { return interval }
             }
-            if fetchDetails || (retryDetails && lastMode == nil) {
+            if plan.fetchMode {
                 mode = try? await transport.getESMode(ip: host, port: port)
                 guard isCurrentPoll(generation) else { return interval }
             }
-            if fetchWifi {
+            if plan.fetchWifi {
                 wifi = try? await transport.getWifiStatus(ip: host, port: port)
                 guard isCurrentPoll(generation) else { return interval }
             }
@@ -305,15 +308,18 @@ final class AppViewModel {
             if let battery { (lastBat, rawBatStatus) = battery }
             if let mode { lastMode = mode.0 }
             if let wifi { lastWifi = wifi.0 }
-            if retryDetails { detailRetryCount += 1 }
-            if lastBat != nil, lastMode != nil { detailRetryCount = 0 }
+            if plan.usedDetailRetry {
+                detailRetryCount += 1
+            } else if lastBat != nil, lastMode != nil {
+                detailRetryCount = 0
+            }
             rawESStatus = raw
             if !demo, reportedDeviceName == nil { reportedDeviceName = deviceName(from: raw) }
             let sample = PowerMetricsNormalizer.normalize(es: es, bat: lastBat, mode: lastMode, wifi: lastWifi,
                                                           settings: settings, timestamp: timestamp)
             self.sample = sample
-            isOnline = true
-            pollError = nil
+            healthTracker.recordSuccess()
+            syncConnectionHealth()
             statusBarUpdateHandler?()
             if !demo {
                 guard isCurrentPoll(generation) else { return interval }
@@ -329,11 +335,22 @@ final class AppViewModel {
             }
         } catch {
             guard isCurrentPoll(generation) else { return interval }
-            isOnline = false
-            pollError = error.localizedDescription
-            statusBarUpdateHandler?()
+            recordPollFailure(error)
         }
         return interval
+    }
+
+    private func recordPollFailure(_ error: any Error) {
+        let isFatal = if case .invalidAddress? = error as? MarstekTransportError { true } else { false }
+        healthTracker.recordFailure(error.localizedDescription, hasSample: sample != nil, isFatal: isFatal)
+        syncConnectionHealth()
+        statusBarUpdateHandler?()
+    }
+
+    private func syncConnectionHealth() {
+        isOnline = healthTracker.isOnline
+        pollError = healthTracker.offlineError
+        transientPollError = healthTracker.transientError
     }
 
     private func deviceName(from raw: String) -> String? {

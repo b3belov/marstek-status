@@ -65,8 +65,11 @@ struct DashboardView: View {
             if let error = model.pollError {
                 Text(error).font(.caption).foregroundStyle(.secondary)
             }
-            if !model.settings.demoModeEnabled {
-                HStack {
+            HStack {
+                if model.isConfigured {
+                    Button("Retry Now") { model.refreshNow(force: true) }
+                    Button("Settings") { model.page = .settings }
+                } else {
                     Button("Configure Device") { model.page = .settings }
                     Button("Try Demo") { model.settings.demoModeEnabled = true }
                 }

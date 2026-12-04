@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-04
+
+### Fixed
+
+- Prevent intermittent offline flapping across transient UDP packet drops (requires 3 consecutive failures before switching offline when telemetry is present).
+- Reuse a persistent UDP socket per port and drain stale buffered datagrams before each request exchange.
+- Space consecutive UDP requests by 1.0s, increase RPC retries to 3 attempts (3.5s timeout with 750ms and 1500ms backoffs), and stagger secondary battery, mode, and Wi-Fi queries across polling ticks.
+
+### Changed
+
+- Offline banner for configured devices now offers **Retry Now** and **Settings**.
+- Settings → **Diagnostics** displays the last transient UDP timeout while remaining online.
+- Updated `README.md` with dashboard/settings screenshots and expanded macOS Gatekeeper instructions.
+
 ## [1.0.0] - 2026-12-04
 
 ### Added
