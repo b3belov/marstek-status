@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test and build
+        run: |
+          DEVELOPER_DIR="$(xcode-select -p)"
+          export DEVELOPER_DIR
+          swift --version
+          swift test
+          BUILD_ARCH=host ./scripts/build-app.sh
+
+      - name: Package app
+        run: ditto -c -k --sequesterRsrc --keepParent dist/MarstekStatus.app dist/MarstekStatus.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MarstekStatus-macos
+          path: dist/MarstekStatus.zip
+          retention-days: 7
