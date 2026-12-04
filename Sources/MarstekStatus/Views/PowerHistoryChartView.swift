@@ -78,7 +78,9 @@ struct PowerHistoryChartView: View {
                 .disabled(!model.canStepBack)
                 .accessibilityLabel("Previous Day")
                 .help("Previous Day")
-            Button(action: model.resetToToday) {
+            Button {
+                model.resetToToday()
+            } label: {
                 Label(HistoryStore.dayKey(for: model.selectedDate), systemImage: "calendar")
                     .font(.caption.monospacedDigit())
             }
@@ -93,13 +95,41 @@ struct PowerHistoryChartView: View {
         .controlSize(.small)
     }
 
-    private var chart: some View {
+    private func makeChartSamples() -> [ChartSample] {
         let calendar = Calendar.autoupdatingCurrent
-        let samples = model.selectedDaySamples.map { sample in
+        return model.selectedDaySamples.map { sample in
             let time = calendar.dateComponents([.hour, .minute, .second, .nanosecond], from: sample.timestamp)
-            let seconds = Double((time.hour ?? 0) * 3600 + (time.minute ?? 0) * 60 + (time.second ?? 0))
-            return ChartSample(reading: sample, dayFraction: (seconds + Double(time.nanosecond ?? 0) / 1e9) / 86_400)
+            let hourSeconds = Double(time.hour ?? 0) * 3600.0
+            let minuteSeconds = Double(time.minute ?? 0) * 60.0
+            let wholeSeconds = Double(time.second ?? 0)
+            let subSeconds = Double(time.nanosecond ?? 0) / 1_000_000_000.0
+            let dayFraction = (hourSeconds + minuteSeconds + wholeSeconds + subSeconds) / 86_400.0
+            return ChartSample(reading: sample, dayFraction: dayFraction)
         }
+    }
+
+    private func updateInspection(for phase: HoverPhase, samples: [ChartSample], scale: Scale) {
+        switch phase {
+        case let .active(point):
+            guard scale.plot.contains(point) else {
+                inspected = nil
+                return
+            }
+            let nearest = samples.min { abs(scale.x($0.dayFraction) - point.x) < abs(scale.x($1.dayFraction) - point.x) }
+            if let nearest, abs(scale.x(nearest.dayFraction) - point.x) <= 14 {
+                if inspected?.reading.id != nearest.reading.id {
+                    inspected = nearest
+                }
+            } else {
+                inspected = nil
+            }
+        case .ended:
+            inspected = nil
+        }
+    }
+
+    private var chart: some View {
+        let samples = makeChartSamples()
         return GeometryReader { geometry in
             let scale = Scale(size: geometry.size, samples: samples)
             ZStack {
@@ -124,18 +154,7 @@ struct PowerHistoryChartView: View {
             }
             .contentShape(Rectangle())
             .onContinuousHover { phase in
-                switch phase {
-                case let .active(point):
-                    guard scale.plot.contains(point) else { inspected = nil; return }
-                    let nearest = samples.min { abs(scale.x($0.dayFraction) - point.x) < abs(scale.x($1.dayFraction) - point.x) }
-                    if let nearest, abs(scale.x(nearest.dayFraction) - point.x) <= 14 {
-                        if inspected?.reading.id != nearest.reading.id { inspected = nearest }
-                    } else {
-                        inspected = nil
-                    }
-                case .ended:
-                    inspected = nil
-                }
+                updateInspection(for: phase, samples: samples, scale: scale)
             }
         }
         .frame(height: 193)

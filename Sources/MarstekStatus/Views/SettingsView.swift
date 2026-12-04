@@ -56,7 +56,7 @@ struct SettingsView: View {
             if old.udpPort != new.udpPort { portText = String(new.udpPort) }
             if old.customDeviceName != new.customDeviceName { customNameText = new.customDeviceName }
         }
-        .onDisappear(perform: applyDrafts)
+        .onDisappear { applyDrafts() }
         .accessibilityIdentifier("Settings")
     }
 
@@ -147,7 +147,7 @@ struct SettingsView: View {
             GridRow {
                 Color.clear.frame(width: 0, height: 0)
                 HStack(spacing: 7) {
-                    Button("Apply", action: applyDrafts)
+                    Button("Apply") { applyDrafts() }
                         .disabled(!hasDraftChanges || !validHost || validPort == nil)
                     Button("Test Connection") {
                         guard let validPort else { return }
@@ -168,7 +168,7 @@ struct SettingsView: View {
             }
         }
         .textFieldStyle(.roundedBorder)
-        .onSubmit(applyDrafts)
+        .onSubmit { applyDrafts() }
     }
 
     private var preferences: some View {
@@ -185,7 +185,7 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Toggle("Demo Mode", isOn: $model.settings.demoModeEnabled)
-            Toggle("Launch at Login", isOn: Binding(get: { model.launchAtLogin }, set: model.setLaunchAtLogin))
+            Toggle("Launch at Login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
             if let message = model.launchAtLoginMessage {
                 Text(message).foregroundStyle(.secondary).font(.caption)
             }
@@ -202,12 +202,12 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 diagnosticJSON("ES.GetStatus", json: model.rawESStatus)
                 diagnosticJSON("Bat.GetStatus", json: model.rawBatStatus)
-                Button(copied ? "Copied" : "Copy JSON", action: copyJSON)
+                Button(copied ? "Copied" : "Copy JSON") { copyJSON() }
                     .disabled(model.rawESStatus == nil && model.rawBatStatus == nil)
                 Text("History Folder").font(.caption.weight(.semibold))
                 Text(model.historyDirectory.path)
                     .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                Button("Open History Folder", action: model.openHistoryFolder)
+                Button("Open History Folder") { model.openHistoryFolder() }
                 if let error = model.historyError { Text(error).font(.caption).foregroundStyle(.orange) }
             }
             .padding(.top, 8)
