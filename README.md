@@ -11,7 +11,21 @@ Download the universal build for macOS 14 or later from [GitHub Releases](https:
 - **DMG** — Open the disk image and drag `MarstekStatus.app` into **Applications**.
 - **ZIP** — Extract the archive and move `MarstekStatus.app` into **Applications**.
 
-Releases are ad-hoc signed. If Gatekeeper blocks a release you trust, right-click the app and choose **Open** where available, or try opening it once and then choose **Open Anyway** under **System Settings → Privacy & Security**. [Apple’s Gatekeeper instructions](https://support.apple.com/en-us/102445)
+### Allowing the app in macOS (Gatekeeper)
+
+GitHub Release builds are **ad-hoc signed** and are not notarized with an Apple Developer ID certificate. Because browsers attach a `com.apple.quarantine` flag to downloaded files, macOS will block the app on first launch. To allow it:
+
+1. **Via System Settings (recommended):**
+   - Double-click **MarstekStatus.app** in **Applications** once and dismiss the warning.
+   - Open **System Settings → Privacy & Security**, scroll to the **Security** section, and click **Open Anyway** next to *MarstekStatus*.
+   - Confirm when prompted.
+2. **Or via Terminal (removes the download quarantine flag):**
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/MarstekStatus.app
+   open /Applications/MarstekStatus.app
+   ```
+
+> More details: [Apple’s Gatekeeper instructions](https://support.apple.com/en-us/102445). Local builds produced with `./scripts/build-app.sh` do not carry a browser quarantine flag.
 
 ## Connect a battery
 

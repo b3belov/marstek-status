@@ -57,7 +57,14 @@ cat <<'NOTES'
 
 Open the `.dmg` and drag `MarstekStatus.app` into **Applications**. You can also extract the `.zip` and move the app to **Applications**.
 
-If Gatekeeper blocks a trusted ad-hoc signed build, right-click the app in Finder and choose **Open** where available. You can also try opening the app once, then use **Open Anyway** in **System Settings → Privacy & Security**, or clear quarantine for this app with `xattr -dr com.apple.quarantine /Applications/MarstekStatus.app`.
+GitHub Release builds are **ad-hoc signed** (not notarized with an Apple Developer ID certificate), so macOS Gatekeeper blocks downloaded copies on first launch because of the browser `com.apple.quarantine` attribute:
+
+1. **System Settings:** Try opening **MarstekStatus.app** once, dismiss the warning, then open **System Settings → Privacy & Security** and click **Open Anyway** under **Security**.
+2. **Terminal:** Clear the download quarantine attribute directly:
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/MarstekStatus.app
+   open /Applications/MarstekStatus.app
+   ```
 NOTES
 
 if [[ -n "$checksums_file" && -s "$checksums_file" ]]; then
