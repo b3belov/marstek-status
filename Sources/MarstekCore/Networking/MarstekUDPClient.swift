@@ -34,7 +34,7 @@ public actor MarstekUDPClient: MarstekTransport {
     private let ioQueue = DispatchQueue(label: "com.marstekstatus.udp", qos: .utility)
     private var activeSocket: ManagedSocket?
     private var lastSend: ContinuousClock.Instant?
-    private var requestID = 0
+    private var requestID: UInt16 = 0
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
@@ -128,8 +128,9 @@ public actor MarstekUDPClient: MarstekTransport {
         try Task.checkCancellation()
         let destination = try await performIO { _ in try Self.address(ip: ip, port: port) }
         let descriptor = try socket(for: port)
-        requestID = requestID == Int.max ? 1 : requestID + 1
-        let request = RPCRequest(id: requestID, method: method, params: params)
+        // The battery echoes only 16 bits. Leave zero available for discovery.
+        requestID = requestID == .max ? 1 : requestID + 1
+        let request = RPCRequest(id: Int(requestID), method: method, params: params)
         let payload = try JSONEncoder().encode(request)
         for attempt in 0...2 {
             if attempt > 0 { try await clock.sleep(for: .milliseconds(750 * attempt)) }
