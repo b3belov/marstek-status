@@ -3,7 +3,7 @@ import Observation
 import UserNotifications
 
 @MainActor @Observable
-final class ReleaseUpdates: NSObject, UNUserNotificationCenterDelegate {
+final class ReleaseUpdates {
     struct Release: Decodable {
         let tag: String
 
@@ -24,6 +24,7 @@ final class ReleaseUpdates: NSObject, UNUserNotificationCenterDelegate {
     }
 
     static let repositoryURL = URL(string: "https://github.com/b3belov/marstek-status")!
+    nonisolated static let notificationReleaseTagKey = "releaseTag"
     private static let latestReleaseURL = URL(string: "https://api.github.com/repos/b3belov/marstek-status/releases/latest")!
     private static let lastNotifiedVersionKey = "MarstekStatus.lastNotifiedVersion"
 
@@ -37,7 +38,6 @@ final class ReleaseUpdates: NSObject, UNUserNotificationCenterDelegate {
 
     func start() {
         guard monitorTask == nil, let installedVersion, Bundle.main.bundleURL.pathExtension == "app" else { return }
-        UNUserNotificationCenter.current().delegate = self
         monitorTask = Task { [weak self] in
             while !Task.isCancelled, self != nil {
                 await self?.checkForUpdate(installedVersion: installedVersion)
@@ -81,23 +81,9 @@ final class ReleaseUpdates: NSObject, UNUserNotificationCenterDelegate {
         let content = UNMutableNotificationContent()
         content.title = "Marstek Status \(release.version) is available"
         content.body = "View the release on GitHub."
-        content.userInfo = ["releaseTag": release.tag]
+        content.userInfo = [Self.notificationReleaseTagKey: release.tag]
         let request = UNNotificationRequest(identifier: "marstek-release-\(release.version)", content: content, trigger: nil)
         try await center.add(request)
         defaults.set(release.version, forKey: Self.lastNotifiedVersionKey)
-    }
-
-    nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .list]
-    }
-
-    nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
-    ) async {
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              let tag = response.notification.request.content.userInfo["releaseTag"] as? String else { return }
-        await MainActor.run { _ = NSWorkspace.shared.open(Self.pageURL(for: tag)) }
     }
 }

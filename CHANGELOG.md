@@ -6,6 +6,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-30
+
+### Added
+
+- Optional macOS notifications when the battery starts charging or discharging, controlled by a **Notify on charging or discharging** toggle in **Settings**; clicking a notification opens the dashboard.
+- Stacked uppercase metric labels (`BAT`, `PWR`, `TEMP`) rendered above menu bar readings.
+
+### Changed
+
+- Replaced the app icon with a macOS white squircle and centered green lightning bolt generated via `scripts/generate-icon.swift`.
+- Popover now wraps its content height dynamically across Dashboard, Settings, and Diagnostics instead of using a fixed 700pt height.
+- Refreshed `README.md` layout and documentation.
+
 ## [1.2.1] - 2026-12-14
 
 ### Fixed

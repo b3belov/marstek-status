@@ -1,6 +1,17 @@
+public struct StatusBarMetric: Sendable, Equatable {
+    public let label: String
+    public let value: String
+
+    public init(label: String, value: String) {
+        self.label = label
+        self.value = value
+    }
+}
+
 public struct StatusBarPresentation: Sendable, Equatable {
     public let showsBatteryIcon: Bool
     public let usesFallbackIcon: Bool
+    public let metrics: [StatusBarMetric]
     public let text: String
     public let accessibilityLabel: String
 
@@ -9,33 +20,33 @@ public struct StatusBarPresentation: Sendable, Equatable {
         let showsBatteryText = settings.statusBarBatteryStyle == .text
 
         guard isConfigured else {
-            return Self(showsBatteryIcon: showsBatteryIcon, usesFallbackIcon: false,
+            return Self(showsBatteryIcon: showsBatteryIcon, usesFallbackIcon: false, metrics: [],
                         text: "Setup", accessibilityLabel: "Marstek Status, setup")
         }
         guard let sample else {
-            return Self(showsBatteryIcon: showsBatteryIcon, usesFallbackIcon: false,
+            return Self(showsBatteryIcon: showsBatteryIcon, usesFallbackIcon: false, metrics: [],
                         text: showsBatteryText ? "--% Offline" : "Offline", accessibilityLabel: "Marstek Status, offline")
         }
 
         let percent = Int(sample.soc.rounded())
         var accessibilityLabel = "Marstek Status, \(percent) percent"
-        var parts: [String] = []
+        var metrics: [StatusBarMetric] = []
         if showsBatteryText {
-            parts.append("\(percent)%")
+            metrics.append(StatusBarMetric(label: "BAT", value: "\(percent)%"))
         }
         if settings.showPowerInStatusBar {
             let power = EnergyCalculator.formatPower(watts: sample.netBatteryW, alwaysWatts: settings.alwaysShowWattsInStatusBar)
-            parts.append(power)
+            metrics.append(StatusBarMetric(label: "PWR", value: power))
             accessibilityLabel += ", \(power)"
         }
         if settings.showBatteryTempInStatusBar, let temp = sample.batTempC {
             let degrees = Int(temp.rounded())
-            parts.append("\(degrees)°C")
+            metrics.append(StatusBarMetric(label: "TEMP", value: "\(degrees)°C"))
             accessibilityLabel += ", \(degrees) degrees Celsius"
         }
 
-        let text = parts.joined(separator: " ")
+        let text = metrics.map(\.value).joined(separator: " ")
         return Self(showsBatteryIcon: showsBatteryIcon, usesFallbackIcon: !showsBatteryIcon && text.isEmpty,
-                    text: text, accessibilityLabel: accessibilityLabel)
+                    metrics: metrics, text: text, accessibilityLabel: accessibilityLabel)
     }
 }

@@ -21,6 +21,8 @@ struct DashboardView: View {
             }
             .padding(15)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: PopoverRootView.maxBodyHeight)
         .accessibilityIdentifier("Dashboard")
     }
 

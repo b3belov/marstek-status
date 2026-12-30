@@ -35,10 +35,13 @@ struct SettingsView: View {
                 }
                 .padding(15)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: PopoverRootView.maxSubpageBodyHeight)
         }
         .onAppear {
             syncDrafts(to: model.settings)
             model.updateLaunchAtLoginStatus()
+            model.powerFlowNotifier.refreshAuthorizationStatus(enabled: model.settings.notifyOnPowerFlowChange)
         }
         .onChange(of: model.settings) { _, new in
             syncDrafts(to: new, preserveEdits: true)
@@ -178,6 +181,19 @@ struct SettingsView: View {
                 Toggle("Invert battery power sign", isOn: $model.settings.invertBatteryPower)
                 Text("Flip bat_power sign if your firmware reports opposite polarity.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Toggle("Notify on charging or discharging", isOn: $model.settings.notifyOnPowerFlowChange)
+                Text("Send a macOS notification when charging or discharging starts.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let message = model.powerFlowNotifier.authorizationMessage {
+                Text(message).foregroundStyle(.secondary).font(.caption)
+            }
+            if model.powerFlowNotifier.needsSystemSettingsApproval {
+                Button("Open Notification Settings") {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+                }
             }
             Toggle("Launch at Login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
             if let message = model.launchAtLoginMessage {

@@ -24,6 +24,8 @@ struct DiagnosticsView: View {
                 }
                 .padding(15)
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: PopoverRootView.maxSubpageBodyHeight)
         }
         .accessibilityIdentifier("Diagnostics")
     }

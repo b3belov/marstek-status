@@ -18,6 +18,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var showPowerInStatusBar: Bool
     public var automaticDiscoveryEnabled: Bool
     public var discoveredDeviceMAC: String?
+    public var notifyOnPowerFlowChange: Bool
 
     private static let defaultsKey = "MarstekStatus.settings"
     private static let defaultPort: UInt16 = 30000
@@ -26,7 +27,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         case deviceIP, udpPort, pollIntervalSeconds, invertBatteryPower
         case alwaysShowWattsInStatusBar, reserveSocPercent, customDeviceName
         case statusBarBatteryStyle, showBatteryTempInStatusBar, showPowerInStatusBar
-        case automaticDiscoveryEnabled, discoveredDeviceMAC
+        case automaticDiscoveryEnabled, discoveredDeviceMAC, notifyOnPowerFlowChange
     }
 
     public init(deviceIP: String = "", udpPort: UInt16 = 30000, pollIntervalSeconds: Int = 15,
@@ -34,7 +35,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
                 reserveSocPercent: Int = 12, customDeviceName: String = "",
                 statusBarBatteryStyle: StatusBarBatteryStyle = .icon, showBatteryTempInStatusBar: Bool = false,
                 showPowerInStatusBar: Bool = true, automaticDiscoveryEnabled: Bool = false,
-                discoveredDeviceMAC: String? = nil) {
+                discoveredDeviceMAC: String? = nil, notifyOnPowerFlowChange: Bool = false) {
         self.deviceIP = deviceIP
         self.udpPort = udpPort
         self.pollIntervalSeconds = pollIntervalSeconds
@@ -47,6 +48,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.showPowerInStatusBar = showPowerInStatusBar
         self.automaticDiscoveryEnabled = automaticDiscoveryEnabled
         self.discoveredDeviceMAC = discoveredDeviceMAC
+        self.notifyOnPowerFlowChange = notifyOnPowerFlowChange
     }
 
     public init(from decoder: any Decoder) throws {
@@ -64,7 +66,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
             showBatteryTempInStatusBar: try values.decodeIfPresent(Bool.self, forKey: .showBatteryTempInStatusBar) ?? false,
             showPowerInStatusBar: try values.decodeIfPresent(Bool.self, forKey: .showPowerInStatusBar) ?? true,
             automaticDiscoveryEnabled: try values.decodeIfPresent(Bool.self, forKey: .automaticDiscoveryEnabled) ?? false,
-            discoveredDeviceMAC: try values.decodeIfPresent(String.self, forKey: .discoveredDeviceMAC)
+            discoveredDeviceMAC: try values.decodeIfPresent(String.self, forKey: .discoveredDeviceMAC),
+            notifyOnPowerFlowChange: try values.decodeIfPresent(Bool.self, forKey: .notifyOnPowerFlowChange) ?? false
         )
     }
 

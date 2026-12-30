@@ -1,9 +1,11 @@
 import AppKit
 import Network
 import SwiftUI
+import UserNotifications
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSMenuDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSMenuDelegate, NSMenuItemValidation,
+                         UNUserNotificationCenterDelegate {
     private let model = AppViewModel()
     private let updates = ReleaseUpdates()
     private let networkMonitor = NWPathMonitor()
@@ -22,8 +24,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMainMenu()
-        popover.contentViewController = NSHostingController(rootView: PopoverRootView(model: model, updates: updates))
-        popover.contentSize = PopoverRootView.contentSize
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            UNUserNotificationCenter.current().delegate = self
+        }
+        let hostingController = NSHostingController(rootView: PopoverRootView(model: model, updates: updates))
+        hostingController.sizingOptions = .preferredContentSize
+        popover.contentViewController = hostingController
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
@@ -123,9 +129,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSM
         if let button = statusItem.button { showPopover(relativeTo: button) }
     }
 
+    private func openDashboard() {
+        model.page = .dashboard
+        if let button = statusItem.button { showPopover(relativeTo: button) }
+    }
+
     @objc private func quit() { NSApp.terminate(nil) }
 
     @objc nonisolated private func didWake(_ notification: Notification) {
         Task { @MainActor [weak self] in self?.model.refreshNow(force: true) }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .list, .sound]
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
+    ) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let userInfo = response.notification.request.content.userInfo
+        if let tag = userInfo[ReleaseUpdates.notificationReleaseTagKey] as? String {
+            await MainActor.run { _ = NSWorkspace.shared.open(ReleaseUpdates.pageURL(for: tag)) }
+        } else if userInfo[PowerFlowNotifier.notificationFlowStateKey] != nil {
+            await MainActor.run { self.openDashboard() }
+        }
     }
 }

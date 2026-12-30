@@ -32,6 +32,7 @@ final class AppViewModel {
     private(set) var rawBatStatus: String?
     private(set) var connectionLog: [ConnectionEvent] = []
     let deviceLog = BluetoothDeviceLog()
+    let powerFlowNotifier = PowerFlowNotifier()
     private(set) var selectedDate = Calendar.autoupdatingCurrent.startOfDay(for: Date())
     private(set) var selectedDaySamples: [TelemetrySample] = []
     private(set) var dailySummary = EnergyCalculator.summarize([])
@@ -304,6 +305,7 @@ final class AppViewModel {
             connectionMessage = nil
             healthTracker.reset()
             syncConnectionHealth()
+            powerFlowNotifier.reset()
             sample = nil
             rawESStatus = nil
             rawBatStatus = nil
@@ -320,8 +322,13 @@ final class AppViewModel {
             restartPolling()
         }
         if old.invertBatteryPower != settings.invertBatteryPower, let lastES, let sample {
-            self.sample = PowerMetricsNormalizer.normalize(es: lastES, bat: lastBat, mode: lastMode, wifi: lastWifi,
+            let updated = PowerMetricsNormalizer.normalize(es: lastES, bat: lastBat, mode: lastMode, wifi: lastWifi,
                                                            settings: settings, timestamp: sample.timestamp)
+            self.sample = updated
+            powerFlowNotifier.syncBaseline(updated.flowState)
+        }
+        if old.notifyOnPowerFlowChange != settings.notifyOnPowerFlowChange {
+            powerFlowNotifier.setEnabled(settings.notifyOnPowerFlowChange)
         }
         if discoveryChanged || old.udpPort != settings.udpPort || (connectionChanged && deviceIP.isEmpty) {
             scheduleAutomaticDiscovery()
@@ -410,6 +417,7 @@ final class AppViewModel {
             }
             healthTracker.recordSuccess()
             syncConnectionHealth()
+            powerFlowNotifier.handleSample(sample, deviceName: deviceName, settings: settings)
             statusBarUpdateHandler?()
             guard isCurrentPoll(generation) else { return interval }
             do { try await history.append(sample) }
