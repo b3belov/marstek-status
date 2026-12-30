@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-30
+
+### Changed
+
+- Updated the macOS app icon to a Space-Gray battery capsule with sky-blue energy cells on a white macOS squircle.
+
 ## [1.3.0] - 2026-12-30
 
 ### Added

@@ -78,31 +78,26 @@ func makeAppleSquirclePath(in rect: CGRect) -> CGPath {
     return p
 }
 
-/// Centered lightning bolt path in 1024x1024 space with smooth macOS-style rounded vertices.
-func makeBoltPath() -> CGPath {
-    // 180-degree rotationally symmetric around (512, 512) for true optical centering.
-    let vertices: [(point: CGPoint, radius: CGFloat)] = [
-        (CGPoint(x: 578, y: 856), 15), // Top tip
-        (CGPoint(x: 522, y: 560), 17), // Upper-right inner notch
-        (CGPoint(x: 742, y: 560), 26), // Right elbow
-        (CGPoint(x: 446, y: 168), 15), // Bottom tip
-        (CGPoint(x: 502, y: 464), 17), // Lower-left inner notch
-        (CGPoint(x: 282, y: 464), 26)  // Left elbow
-    ]
+func roundedRect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ radius: CGFloat) -> CGPath {
+    CGPath(roundedRect: CGRect(x: x, y: y, width: w, height: h),
+           cornerWidth: radius, cornerHeight: radius, transform: nil)
+}
 
-    let count = vertices.count
-    let path = CGMutablePath()
-    let last = vertices[count - 1].point
-    let first = vertices[0].point
-    path.move(to: CGPoint(x: (last.x + first.x) / 2, y: (last.y + first.y) / 2))
-
-    for i in 0..<count {
-        let current = vertices[i]
-        let next = vertices[(i + 1) % count]
-        path.addArc(tangent1End: current.point, tangent2End: next.point, radius: current.radius)
-    }
-    path.closeSubpath()
-    return path
+func drawLinearGradient(
+    _ ctx: CGContext,
+    in path: CGPath,
+    colors: [CGColor],
+    locations: [CGFloat],
+    start: CGPoint,
+    end: CGPoint
+) {
+    let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+    guard let gradient = CGGradient(colorsSpace: cs, colors: colors as CFArray, locations: locations) else { return }
+    ctx.saveGState()
+    ctx.addPath(path)
+    ctx.clip()
+    ctx.drawLinearGradient(gradient, start: start, end: end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    ctx.restoreGState()
 }
 
 func renderIcon(pixels: Int) -> Data {
@@ -133,9 +128,9 @@ func renderIcon(pixels: Int) -> Data {
     // 1. Soft macOS Dock drop shadow beneath the tile.
     ctx.saveGState()
     ctx.setShadow(
-        offset: CGSize(width: 0, height: -13 * scale),
-        blur: 24 * scale,
-        color: srgb(0x000000, alpha: 0.20)
+        offset: CGSize(width: 0, height: -12 * scale),
+        blur: 22 * scale,
+        color: srgb(0x000000, alpha: 0.18)
     )
     ctx.addPath(tilePath)
     ctx.setFillColor(srgb(0xFFFFFF))
@@ -148,7 +143,7 @@ func renderIcon(pixels: Int) -> Data {
     ctx.clip()
     if let bgGrad = CGGradient(
         colorsSpace: cs,
-        colors: [srgb(0xFFFFFF), srgb(0xFCFCFD), srgb(0xF1F3F5)] as CFArray,
+        colors: [srgb(0xFFFFFF), srgb(0xFAFAFC), srgb(0xF1F1F5)] as CFArray,
         locations: [0.0, 0.55, 1.0]
     ) {
         ctx.drawLinearGradient(
@@ -174,59 +169,125 @@ func renderIcon(pixels: Int) -> Data {
     ctx.strokePath()
     ctx.restoreGState()
 
-    // 3. Centered vibrant macOS green zap with soft tinted shadow and bevel depth.
-    let boltPath = makeBoltPath()
+    // 3. Sculpted Space-Gray battery capsule with glowing sky-blue energy cells.
+    let bodyPath = roundedRect(200, 336, 566, 352, 86)
+    let capPath = roundedRect(784, 444, 48, 136, 24)
 
-    // Soft green-tinted shadow on the white tile.
+    // Soft elevation drop shadow on the white tile.
     ctx.saveGState()
     ctx.addPath(tilePath)
     ctx.clip()
     ctx.setShadow(
-        offset: CGSize(width: 0, height: -15 * scale),
-        blur: 24 * scale,
-        color: srgb(0x0A7A3A, alpha: 0.25)
+        offset: CGSize(width: 0, height: -16 * scale),
+        blur: 26 * scale,
+        color: srgb(0x0F172A, alpha: 0.26)
     )
-    ctx.addPath(boltPath)
-    ctx.setFillColor(srgb(0x1EC855))
+    ctx.addPath(bodyPath)
+    ctx.setFillColor(srgb(0x32363F))
+    ctx.fillPath()
+    ctx.addPath(capPath)
+    ctx.setFillColor(srgb(0x2F333C))
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Rich vertical-diagonal green gradient fill.
+    // Battery terminal cap.
+    drawLinearGradient(
+        ctx,
+        in: capPath,
+        colors: [srgb(0x5E6470), srgb(0x2F333C)],
+        locations: [0.0, 1.0],
+        start: CGPoint(x: 808, y: 580),
+        end: CGPoint(x: 808, y: 444)
+    )
+
+    // Outer anodized graphite casing.
+    drawLinearGradient(
+        ctx,
+        in: bodyPath,
+        colors: [srgb(0x50555F), srgb(0x32363F), srgb(0x1D2026)],
+        locations: [0.0, 0.5, 1.0],
+        start: CGPoint(x: 483, y: 688),
+        end: CGPoint(x: 483, y: 336)
+    )
     ctx.saveGState()
-    ctx.addPath(boltPath)
+    ctx.addPath(bodyPath)
     ctx.clip()
-    if let boltGrad = CGGradient(
-        colorsSpace: cs,
-        colors: [srgb(0x36DC64), srgb(0x22C555), srgb(0x0E9C48)] as CFArray,
-        locations: [0.0, 0.50, 1.0]
-    ) {
-        ctx.drawLinearGradient(
-            boltGrad,
-            start: CGPoint(x: 410, y: 820),
-            end: CGPoint(x: 615, y: 200),
-            options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
-        )
+    ctx.addPath(bodyPath)
+    ctx.setStrokeColor(srgb(0xFFFFFF, alpha: 0.32))
+    ctx.setLineWidth(7)
+    ctx.strokePath()
+    ctx.restoreGState()
+
+    // Inner recessed dark slate cavity.
+    let cavityPath = roundedRect(236, 372, 494, 280, 56)
+    drawLinearGradient(
+        ctx,
+        in: cavityPath,
+        colors: [srgb(0x131720), srgb(0x1B2332)],
+        locations: [0.0, 1.0],
+        start: CGPoint(x: 483, y: 652),
+        end: CGPoint(x: 483, y: 372)
+    )
+
+    // Four vertical energy cells (three luminous sky-blue charged, one standby).
+    let cellWidth: CGFloat = 96
+    let cellGap: CGFloat = 18
+    let startX: CGFloat = 262
+    for index in 0..<4 {
+        let x = startX + CGFloat(index) * (cellWidth + cellGap)
+        let cellPath = roundedRect(x, 398, cellWidth, 228, 30)
+        if index < 3 {
+            ctx.saveGState()
+            ctx.setShadow(
+                offset: .zero,
+                blur: 16 * scale,
+                color: srgb(0x38BDF8, alpha: 0.45)
+            )
+            ctx.addPath(cellPath)
+            ctx.setFillColor(srgb(0x38BDF8))
+            ctx.fillPath()
+            ctx.restoreGState()
+
+            drawLinearGradient(
+                ctx,
+                in: cellPath,
+                colors: [srgb(0x7DD3FC), srgb(0x38BDF8), srgb(0x0284C7)],
+                locations: [0.0, 0.52, 1.0],
+                start: CGPoint(x: x, y: 626),
+                end: CGPoint(x: x + cellWidth, y: 398)
+            )
+
+            ctx.saveGState()
+            ctx.addPath(cellPath)
+            ctx.clip()
+            ctx.addPath(cellPath)
+            ctx.setStrokeColor(srgb(0xFFFFFF, alpha: 0.32))
+            ctx.setLineWidth(4)
+            ctx.strokePath()
+            ctx.restoreGState()
+        } else {
+            ctx.addPath(cellPath)
+            ctx.setFillColor(srgb(0xFFFFFF, alpha: 0.14))
+            ctx.fillPath()
+        }
     }
 
-    // Subtle top specular sheen for tactile macOS finish.
-    if let sheen = CGGradient(
+    // Subtle glass top highlight over the battery cavity.
+    ctx.saveGState()
+    ctx.addPath(cavityPath)
+    ctx.clip()
+    if let gloss = CGGradient(
         colorsSpace: cs,
-        colors: [srgb(0xFFFFFF, alpha: 0.14), srgb(0xFFFFFF, alpha: 0.0)] as CFArray,
+        colors: [srgb(0xFFFFFF, alpha: 0.18), srgb(0xFFFFFF, alpha: 0.0)] as CFArray,
         locations: [0.0, 1.0]
     ) {
         ctx.drawLinearGradient(
-            sheen,
-            start: CGPoint(x: 512, y: 820),
-            end: CGPoint(x: 512, y: 520),
+            gloss,
+            start: CGPoint(x: 483, y: 652),
+            end: CGPoint(x: 483, y: 550),
             options: []
         )
     }
-
-    // Delicate inner highlight edge clipped inside the bolt.
-    ctx.addPath(boltPath)
-    ctx.setStrokeColor(srgb(0xFFFFFF, alpha: 0.22))
-    ctx.setLineWidth(5)
-    ctx.strokePath()
     ctx.restoreGState()
 
     guard let cgImage = ctx.makeImage() else {
